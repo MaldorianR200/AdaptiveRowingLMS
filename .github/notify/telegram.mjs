@@ -3,7 +3,7 @@ import { Problem } from './event.mjs';
 const connectionFailures = new Set(['ENOTFOUND', 'EAI_AGAIN', 'ECONNREFUSED', 'ENETUNREACH',
   'EHOSTUNREACH', 'UND_ERR_CONNECT_TIMEOUT']);
 
-async function attempt(http, url, body, { chat, thread }) {
+async function attempt(http, url, body, { chat, thread, privateCopy }) {
   let response;
   try {
     response = await http(url, {
@@ -24,6 +24,9 @@ async function attempt(http, url, body, { chat, thread }) {
     if (response.ok) throw new Problem('response', 'unknown');
   }
   if (response.ok && data?.ok === true && Number.isSafeInteger(data.result?.message_id)) {
+    if (privateCopy && (data.result.chat?.type !== 'private' || String(data.result.chat.id) !== chat)) {
+      throw new Problem('private_mismatch', 'unknown');
+    }
     if (thread !== undefined && (data.result.message_thread_id !== thread ||
         String(data.result.chat?.id) !== chat || !data.result.is_topic_message)) {
       throw new Problem('topic_mismatch', 'unknown');
@@ -41,6 +44,27 @@ async function attempt(http, url, body, { chat, thread }) {
 }
 
 export async function send(config, target, text, io, deadline) {
+  if (!config.personal) return sendTo(config, target, text, io, deadline, 'telegram');
+
+  // A retry must only affect the destination that failed.
+  const personal = { chat: config.personal, token: config.token, privateCopy: true };
+  const results = await Promise.allSettled([
+    sendTo(config, target, text, io, deadline, 'topic'),
+    sendTo(personal, target, text, io, deadline, 'private'),
+  ]);
+  const [topic, direct] = results.map((result, index) => {
+    if (result.status === 'fulfilled') return 'sent';
+    const error = result.reason instanceof Problem ? result.reason : new Problem('input_or_runtime', 'unknown');
+    io.log(index === 0 ? 'topic_error' : 'private_error', error.message);
+    return error.status;
+  });
+  if (topic !== 'sent' || direct !== 'sent') {
+    const status = [topic, direct].includes('unknown') ? 'unknown' : 'failed';
+    throw new Problem(`topic_${topic}_private_${direct}`, status);
+  }
+}
+
+async function sendTo(config, target, text, io, deadline, destination) {
   const body = JSON.stringify({
     chat_id: config.chat, message_thread_id: config.thread, text,
     link_preview_options: { is_disabled: true },
@@ -49,9 +73,9 @@ export async function send(config, target, text, io, deadline) {
   const url = 'https://api.telegram.org/bot' + config.token + '/sendMessage';
   for (let n = 1; n <= 3; n++) {
     if (io.now() + 10000 > deadline) throw new Problem('budget');
-    io.log('telegram', 'start', n);
+    io.log(destination, 'start', n);
     const result = await attempt(io.http, url, body, config);
-    io.log('telegram', result.code, n);
+    io.log(destination, result.code, n);
     if (result.sent) return;
     if (!result.retry || n === 3) throw new Problem('telegram_' + result.code);
     const wait = result.wait ?? (n === 1 ? 2000 : 5000);

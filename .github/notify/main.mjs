@@ -38,7 +38,9 @@ export async function run(env, { http = fetch, now = Date.now, wait = sleep,
       ? 'Telegram мог принять сообщение. Перед повторным запуском проверьте чат.'
       : 'Проверьте параметры запуска, доступ к API и права бота в чате.';
     if (problem.message === 'TELEGRAM_CHAT_ID') {
-      hint = 'Узнайте ID чата через `node .github/notify/chat-id.mjs`. Для темы укажите оба ID в формате `-100…:номер_темы`. Сохраните минус перед ID группы.';
+      hint = 'Узнайте ID чата через `node .github/notify/chat-id.mjs`. Для темы укажите `-100…:номер_темы`. Для личной копии добавьте через запятую ID пользователя.';
+    } else if (problem.message.startsWith('topic_') && problem.message.includes('_private_')) {
+      hint = 'Проверьте оба чата перед повторным запуском. GitPulse снова отправит сообщение в каждый из них.';
     }
     try {
       await report('### GitPulse · ' + problem.status + '\n\n' + problem.message + '\n\n' + hint + '\n');

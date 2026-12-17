@@ -68,13 +68,13 @@ export function config(env) {
   // Accept the complete line printed by earlier versions of chat-id.mjs.
   const destination = env.TELEGRAM_CHAT_ID?.trim().replace(/^TELEGRAM_CHAT_ID[ \t]*=[ \t]*/, '');
   if (!token || !/^\d+:[\w-]+$/.test(token)) throw new Problem('TELEGRAM_BOT_TOKEN');
-  const match = /^(-?[1-9]\d*)(?::([1-9]\d*))?$/.exec(destination);
+  const match = /^(-?[1-9]\d*)(?::([1-9]\d*)(?:,[ \t]*([1-9]\d*))?)?$/.exec(destination);
   if (!match) throw new Problem('TELEGRAM_CHAT_ID');
-  const [, chat, topic] = match;
+  const [, chat, topic, personal] = match;
   const thread = topic ? Number(topic) : undefined;
-  if (!Number.isSafeInteger(Number(chat)) ||
+  if (!Number.isSafeInteger(Number(chat)) || (personal && !Number.isSafeInteger(Number(personal))) ||
       (topic && (!/^-100\d+$/.test(chat) || thread <= 1 || thread > 2147483647))) {
     throw new Problem('TELEGRAM_CHAT_ID');
   }
-  return { zone, stats, token, chat, thread };
+  return { zone, stats, token, chat, thread, personal };
 }
